@@ -21,13 +21,15 @@ at the repo root.
     - [Terms, Privacy, and Footer](#terms-privacy-and-footer)
     - [Search Configuration](#search-configuration)
     - [Main Data Display](#main-data-display)
-    - [Text Replacements](#text-replacements)
+    - [Metadata Mapping](#metadata-mapping)
     - [Metadata Display Configuration](#metadata-display-configuration)
       - [Filter Mode](#filter-mode)
       - [Explicit Mode](#explicit-mode)
       - [File Metadata](#file-metadata)
     - [Relationship Widgets](#relationship-widgets)
       - [Example](#example)
+      - [Example: finding files for a person](#example-finding-files-for-a-person)
+      - [Example: finding a file's referenced people](#example-finding-a-files-referenced-people)
       - [Lookup fields](#lookup-fields)
       - [Target sources](#target-sources)
       - [Filter vs direct mode](#filter-vs-direct-mode)
@@ -490,6 +492,22 @@ Each widget has a `title` and one or more `lookups`. A lookup can either:
 - search for matching related records using `relationshipFields` (`mode: "filter"`, the default), or
 - fetch the target entity directly by ID (`mode: "direct"`).
 
+The two modes answer different questions:
+
+- **Filter mode:** “Which records refer to this entity?” This searches the API for records whose configured relationship fields contain the target ID.
+- **Direct mode:** “Which entities are referenced by this record?” This reads IDs from the current record and fetches those entities directly.
+
+It is useful to think of a lookup as having two separate parts:
+
+1. **Target:** The ID or IDs to use. `target` determines where those IDs come from on the current entity.
+2. **Lookup method:** What to do with those IDs. Filter mode uses `relationshipFields` to search other records; direct mode uses the IDs in `target` to fetch entities.
+
+Therefore, `target.field` and `relationshipFields` are not duplicates:
+
+- `target.field` is a field on the **current entity** from which the application reads IDs. It is required for `entityField` and `metadataField` targets.
+- `relationshipFields` are fields on the **candidate entities** that the API searches in filter mode. They are required in filter mode, but are not used in direct mode.
+- With `source: "entityId"`, no `target.field` is needed because the current entity's own ID is already available.
+
 #### Example
 
 ```json
@@ -523,6 +541,82 @@ Each widget has a `title` and one or more `lookups`. A lookup can either:
   }
 }
 ```
+
+#### Example: finding files for a person
+
+This is a reverse lookup. The current entity is a person, and the portal should find files that refer to that person:
+
+```json
+{
+  "title": "Associated Items for this Person",
+  "lookups": [
+    {
+      "relationshipFields": [
+        "ldac:speaker.@id",
+        "ards:soundRecordist.@id"
+      ],
+      "target": {
+        "source": "entityId"
+      }
+    }
+  ]
+}
+```
+
+For a person with ID `person-123`, the portal effectively searches for records matching either of these conditions:
+
+```text
+ldac:speaker.@id == "person-123"
+OR
+ards:soundRecordist.@id == "person-123"
+```
+
+Here:
+
+- `target.source: "entityId"` supplies `person-123`.
+- `relationshipFields` identifies the fields in other records where that ID may appear.
+- No `target.field` is needed because the target is the current person's own ID.
+
+#### Example: finding a file's referenced people
+
+This is a direct lookup. The current file contains IDs for its speaker and sound recordist, and the portal should fetch those people:
+
+```json
+{
+  "title": "People associated with this File",
+  "lookups": [
+    {
+      "mode": "direct",
+      "target": {
+        "source": "metadataField",
+        "field": "ldac:speaker.@id"
+      }
+    },
+    {
+      "mode": "direct",
+      "target": {
+        "source": "metadataField",
+        "field": "ards:soundRecordist.@id"
+      }
+    }
+  ]
+}
+```
+
+For a file containing `ldac:speaker.@id: "person-123"`, the portal reads `person-123` from the file metadata and fetches that entity directly. In this mode:
+
+- `target.source: "metadataField"` says to read an ID from the current file's metadata.
+- `target.field` names the metadata field to read.
+- `relationshipFields` is omitted because no search across other records is required.
+
+The two configurations follow opposite directions:
+
+```text
+Person page  --search relationship fields-->  files that reference the person
+File page    --read metadata field--------->  people referenced by the file
+```
+
+Use filter mode for a reverse lookup when you know the current entity's ID but need to discover records that point to it. Use direct mode when the current entity already contains the canonical ID of the entity you want to display.
 
 #### Lookup fields
 
